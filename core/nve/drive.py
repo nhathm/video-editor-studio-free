@@ -37,6 +37,7 @@ DRIVE_IN = f"{REMOTE}:{DRIVE_ROOT}/{IN_DIR}"
 DRIVE_OUT = f"{REMOTE}:{DRIVE_ROOT}/{OUT_DIR}"
 LOGIN_TIMEOUT = 300   # seconds to wait for the user to click Allow in the browser
 CHECK_TIMEOUT = 45
+MAX_DEPTH = 3         # google-raw-input/<folder>/<folder>/<file>: subfolders the user made on the phone
 
 RCLONE_VERSION = "v1.76.0"
 RCLONE_SHA256 = {   # from https://downloads.rclone.org/v1.76.0/SHA256SUMS
@@ -128,8 +129,20 @@ def _dirs(ws: Path) -> tuple[Path, Path]:
     return d_in, d_out
 
 
+def _hidden(rel: str) -> bool:
+    return any(part.startswith(".") for part in rel.split("/"))
+
+
 def _snapshot(d: Path) -> dict[str, int]:
-    return {p.name: p.stat().st_mtime_ns for p in d.iterdir() if p.is_file() and not p.name.startswith(".")} if d.is_dir() else {}
+    """Local files under d, by path relative to d ("a.mp4", "Video-1111/b.mov"); hidden files and folders skipped."""
+    if not d.is_dir():
+        return {}
+    out = {}
+    for q in d.rglob("*"):
+        rel = q.relative_to(d).as_posix()
+        if q.is_file() and not _hidden(rel):
+            out[rel] = q.stat().st_mtime_ns
+    return out
 
 
 def drive_id(link: str) -> str | None:
@@ -140,10 +153,15 @@ def drive_id(link: str) -> str | None:
     return link if re.fullmatch(r"[A-Za-z0-9_-]{10,}", link or "") else None
 
 
-def _safe_name(name: str) -> str | None:
-    """A plain file name inside the Drive folder (no folders, no '..')."""
-    base = name.replace("\\", "/").rsplit("/", 1)[-1]
-    return base if base and base not in (".", "..") and base == name.strip() else None
+def _safe_path(name: str) -> str | None:
+    """A path inside nve/google-raw-input: "a.mp4" or "Video-1111/a.mp4" (no '..', no absolute path)."""
+    if not name or name != name.strip():
+        return None
+    rel = name.replace("\\", "/")
+    parts = rel.split("/")
+    if len(parts) > MAX_DEPTH or any(part in ("", ".", "..") for part in parts):
+        return None
+    return rel
 
 
 # ---------- commands ----------
@@ -193,15 +211,21 @@ def setup(ws: Path, login_timeout: float = LOGIN_TIMEOUT) -> dict:
 
 
 def _drive_files(rc: str, ws: Path) -> list[dict] | None:
-    code, out, _ = _run([rc, "lsjson", DRIVE_IN, "--files-only"], timeout=CHECK_TIMEOUT * 2)
+    """Files of nve/google-raw-input and its subfolders; `name` is the path inside it ("Video-1111/a.mov")."""
+    code, out, _ = _run([rc, "lsjson", DRIVE_IN, "-R", "--files-only", "--max-depth", str(MAX_DEPTH)],
+                        timeout=CHECK_TIMEOUT * 2)
     if code != 0:
         return None
     local = _snapshot(ws / LOCAL_ROOT / IN_DIR)
-    files = sorted((f for f in json.loads(out or "[]") if not f["Name"].startswith(".")),
+    files = sorted((f for f in json.loads(out or "[]") if not _hidden(f.get("Path") or f["Name"])),
                    key=lambda f: f.get("ModTime", ""), reverse=True)   # newest first
-    return [{"n": i + 1, "name": f["Name"], "size_mb": round(f.get("Size", 0) / 1048576, 1),
-             "modified": f.get("ModTime", ""), "already_local": f["Name"] in local, "_id": f.get("ID", "")}
-            for i, f in enumerate(files)]
+    res = []
+    for i, f in enumerate(files):
+        rel = f.get("Path") or f["Name"]
+        res.append({"n": i + 1, "name": rel, "folder": rel.rsplit("/", 1)[0] if "/" in rel else "",
+                    "size_mb": round(f.get("Size", 0) / 1048576, 1), "modified": f.get("ModTime", ""),
+                    "already_local": rel in local, "_id": f.get("ID", "")})
+    return res
 
 
 def _public(files: list[dict]) -> list[dict]:
@@ -218,9 +242,11 @@ def list_files(ws: Path) -> dict:
     return {"ok": True, "folder": f"{DRIVE_ROOT}/{IN_DIR}", "files": _public(files)}
 
 
-def pull(ws: Path, names: list[str] | None = None, link: str | None = None) -> dict:
+def pull(ws: Path, names: list[str] | None = None, link: str | None = None, folder: str | None = None) -> dict:
     """No names: 0 files -> empty, 1 file -> download it, several -> reason "choose" with the list.
-    names: exactly those files of nve/google-raw-input. link: one file by Drive share link or id."""
+    names: exactly those files of nve/google-raw-input (paths like "Video-1111/a.mov" for subfolders).
+    folder: every file of that subfolder. link: one file by Drive share link or id.
+    Files keep their subfolder locally: <workspace>/google-drive/google-raw-input/Video-1111/a.mov."""
     st = status()
     if not st["ready"]:
         return st
@@ -251,7 +277,19 @@ def pull(ws: Path, names: list[str] | None = None, link: str | None = None) -> d
                 return {"ok": True, "pulled": [str(d_in / q.name) for q in got], "local_input": str(d_in)}
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
-    if not names:
+    if folder is not None:
+        fold = (folder or "").replace("\\", "/").strip().strip("/")
+        if not fold or not _safe_path(fold):
+            return {"ok": False, "reason": "bad_name", "file": folder, "pulled": []}
+        files = _drive_files(rc, ws)
+        if files is None:
+            return {"ok": False, "reason": "list_failed"}
+        names = [f["name"] for f in files if f["name"].startswith(fold + "/")]
+        if not names:   # missing, empty, or still uploading
+            return {"ok": False, "reason": "folder_not_found", "file": fold, "pulled": [],
+                    "folders": sorted({f["folder"] for f in files if f["folder"]}),
+                    "folder": f"{DRIVE_ROOT}/{IN_DIR}", "files": _public(files)}
+    elif not names:
         files = _drive_files(rc, ws)
         if files is None:
             return {"ok": False, "reason": "list_failed"}
@@ -266,14 +304,15 @@ def pull(ws: Path, names: list[str] | None = None, link: str | None = None) -> d
             return {"ok": False, "reason": "list_failed"}
         known = {f["name"] for f in files}
         for name in names:
-            if _safe_name(name) and name not in known:
+            if _safe_path(name) and name not in known:
                 return {"ok": False, "reason": "file_not_found", "file": name, "pulled": [],
                         "folder": f"{DRIVE_ROOT}/{IN_DIR}", "files": _public(files)}
     pulled = []
     for name in names:
-        safe = _safe_name(name)
+        safe = _safe_path(name)
         if not safe:
             return {"ok": False, "reason": "bad_name", "file": name, "pulled": pulled}
+        (d_in / safe).parent.mkdir(parents=True, exist_ok=True)
         # copyto with an exact path: no glob / filter escaping with odd file names; an identical local copy is skipped.
         if _run([rc, "copyto", f"{DRIVE_IN}/{safe}", str(d_in / safe), *stats], stream=True)[0] != 0:
             return {"ok": False, "reason": "pull_failed", "file": safe, "pulled": pulled}

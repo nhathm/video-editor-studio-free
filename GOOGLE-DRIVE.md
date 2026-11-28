@@ -60,6 +60,9 @@ Trong app **Google Drive** trên iPhone:
 2. Bấm nút **+** → **Tải lên** (Upload) → **Ảnh và video** → chọn video → **Tải lên**.
 3. Chờ tới khi hết vòng tải (xem ở thanh tiến trình). Video lớn nên dùng Wi-Fi và để app mở tới khi xong.
 
+Có thể gom video vào một thư mục con trong **google-raw-input** (ví dụ **Video-1111**): bấm **+** →
+**Thư mục** → đặt tên, rồi tải video vào đó.
+
 Cách khác: trong app **Ảnh**, chọn video → nút Chia sẻ → **Drive** → chọn thư mục **nve › google-raw-input**
 → Tải lên.
 
@@ -83,6 +86,8 @@ file nào đã có trên máy.
 - Nhiều file: `/nve dựng video từ Drive: số 1 và số 3`.
 - Bằng link: `/nve dựng video này <dán link Drive>`.
 - Chỉ có một file trong thư mục: `/nve dựng video trên Drive` là đủ.
+- Cả một thư mục con: `/nve lấy video trong thư mục 1111 trên Drive` (gõ một phần tên cũng được, Claude tìm
+  đúng thư mục).
 
 Claude tải file về máy (video lớn mất vài phút), rồi dựng như bình thường: hỏi style, cho xem kế hoạch, ảnh
 preview, render. Khi xong, video (và ảnh cover) được đưa lên **Drive › nve › google-edited-output**, Claude

@@ -2,6 +2,20 @@
 
 Versions go up by 0.1 per release (0.3 → 0.4 → 0.5…) unless a number is chosen. (0.2 was skipped.) `stable` always points at the latest release tag.
 
+## 1.0.5 — 2026-11-29
+- **Standard** is released again, next to Free (same features for now).
+- Automatic captions where Hugging Face is blocked (e.g. claude.ai without the extra allowed domains): the
+  whisper model now also comes from a mirror on GitHub (`nhathm/nve-resources`, every file checked by SHA-256),
+  in every edition. `nve doctor` shows `whisper-git` when it will be used.
+- Google Drive: videos in a subfolder of google-raw-input (e.g. `Video-1111`) are listed and can be fetched one
+  by one or the whole folder at once; they keep their folder on the computer.
+
+## 1.0.4 — 2026-11-17
+- **Voice-over track**: `tracks.audio` entries of kind `voice` (a spoken clip at `at`, with its word transcript)
+  are mixed in and their words become captions. A video range with `"mute": true` now also drops its captions.
+- Fixed: product videos made only of photos failed at the plan step (no frame read from a still with ffmpeg 7).
+- Fixed: videos rendered with HyperFrames came out about 3 dB quieter than the -14 LUFS target.
+
 ## 1.0.3 — 2026-11-16
 - Guide for Google Drive from the iPhone, in Vietnamese: [GOOGLE-DRIVE.md](GOOGLE-DRIVE.md) (update, check the version,
   connect Drive, upload, list, download and edit).

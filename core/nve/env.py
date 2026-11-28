@@ -95,8 +95,8 @@ def get_key(name: str, ws: Path | None) -> str | None:
 
 
 def detect_edition() -> dict:
-    """The public Free export carries EDITION.json (tier free).
-    Without it: the private repo (has pro/) is Pro, anything else Free."""
+    """The public exports carry EDITION.json (tier standard or free; same features for now, ADR 043).
+    Without it: the private repo (has pro/) is Pro, anything else Free. Feature checks only test tier == "pro"."""
     f = INSTALL_ROOT / "EDITION.json"
     if f.exists():
         try:
@@ -186,6 +186,10 @@ def doctor(ws: Path | None, refresh: bool = False, deep: bool = False) -> dict:
         captions.append("scribe")
     if reach("huggingface.co"):
         captions.append("whisper")
+    elif reach("github.com"):
+        from nve import resources
+        if "whisper-small" in resources.catalog():
+            captions.append("whisper-git")   # whisper-small from the git mirror nhathm/nve-resources
     level = "L0" + ("+elevenlabs" if keys["elevenlabs"] else "") + ("+heygen" if heygen else "")
     data = {"nve_version": __version__, "checked_at": int(time.time()), "runtime": runtime,
             "install_root": str(INSTALL_ROOT), "workspace": str(ws) if ws else None,
@@ -221,7 +225,9 @@ def format_report(d: dict) -> str:
             lines.append("  -> no automatic captions here: paste the spoken words to make captions.")
             if (d.get("edition") or {}).get("tier") != "pro":
                 lines.append("     (with Claude Pro you can allow the download hosts and get automatic captions)")
-        if not all(v for h, v in net.items() if h != "github.com"):
+        elif caps == ["whisper-git"]:
+            lines.append("  -> captions: whisper model from the GitHub mirror (Hugging Face blocked)")
+        if not all(v for h, v in net.items() if h != "github.com") and caps != ["whisper-git"]:
             lines.append("  -> Claude Pro or higher: Settings > Capabilities (web or desktop app) > Additional allowed domains: "
                          + ", ".join(ALLOWLIST_DOMAINS) + ". Account-wide; then start a new chat.")
     return "\n".join(lines)

@@ -132,7 +132,7 @@ def cmd_drive(a):
     elif a.action == "list":
         out(drive.list_files(ws))
     elif a.action == "pull":
-        out(drive.pull(ws, a.file, a.link))
+        out(drive.pull(ws, a.file, a.link, a.folder))
     else:
         out(drive.push(ws, a.files))
 
@@ -341,6 +341,45 @@ def cmd_where(a):
     out({"install_root": str(INSTALL_ROOT), "workspace": str(find_workspace() or ""), "version": __version__})
 
 
+def cmd_voice(a):
+    from nve import pro
+    voice = pro.load("voice", "Cloned voices (`nve voice`)")
+    ws = require_workspace()
+    if a.action == "list":
+        out(voice.list_voices(ws))
+    elif a.action == "clone":
+        if not a.arg:
+            raise NveError("Usage: nve voice clone <audio or video file> [--start S] [--length S]")
+        out(voice.clone(ws, a.arg, a.start, a.length))
+    elif a.action == "save":
+        if not a.arg:
+            raise NveError("Usage: nve voice save <name> [--replace]")
+        out(voice.save(ws, a.arg, a.replace))
+    else:
+        text = Path(a.text_file).expanduser().read_text(encoding="utf-8") if a.text_file else (a.text or "")
+        if not a.voice:
+            raise NveError("Usage: nve voice say [--project P] --voice <name> --text \"...\" (or --text-file)")
+        if a.project:
+            ctx = _ctx()
+            out(voice.say(ws, a.voice, text, _prj(ctx, a.project), ctx, a.id, language=a.language))
+        else:
+            out(voice.say(ws, a.voice, text, out=a.out))
+
+
+def _voice_parser(sp) -> None:
+    p = sp.add_parser("voice", help="cloned voices: clone a voice from a recording, save it, speak text with it")
+    p.add_argument("action", choices=["clone", "save", "list", "say"])
+    p.add_argument("arg", nargs="?", help="clone: audio/video file; save: the name")
+    p.add_argument("--start", type=float, help="clone: where the clear speech starts (s)")
+    p.add_argument("--length", type=float, help="clone: how many seconds to use (3-15)")
+    p.add_argument("--replace", action="store_true", help="save: replace a voice with the same name")
+    p.add_argument("--voice", help="say: saved voice name"); p.add_argument("--text"); p.add_argument("--text-file")
+    p.add_argument("--project", help="say: put the speech into this project (voice/<id>.wav + transcript)")
+    p.add_argument("--id", help="say: id of the voice-over (default vo1, vo2, ...)")
+    p.add_argument("--language", default="vi"); p.add_argument("--out", help="say without a project: output wav")
+    p.set_defaults(fn=cmd_voice)
+
+
 def _drive_parser(sp) -> None:
     from nve.env import detect_runtime
     if detect_runtime() == "cloud":   # claude.ai: no browser login, no Drive transfer
@@ -350,6 +389,7 @@ def _drive_parser(sp) -> None:
     p.add_argument("files", nargs="*", help="push: rendered files to upload")
     p.add_argument("--file", action="append", help="pull: a file name in Drive nve/google-raw-input (repeatable)")
     p.add_argument("--link", help="pull: one file by Drive share link")
+    p.add_argument("--folder", help="pull: every file of one subfolder of nve/google-raw-input")
     p.set_defaults(fn=cmd_drive)
 
 
@@ -363,6 +403,9 @@ def _pro_parsers(sp) -> None:
     p.add_argument("project", nargs="?", help="save / apply: the project; show: the style name")
     p.add_argument("name", nargs="?", help="style name (save: defaults to the name in style_dna.json)")
     p.set_defaults(fn=cmd_style)
+    from nve.env import detect_runtime
+    if detect_runtime() != "cloud":   # cloned voices: on the user's computer only
+        _voice_parser(sp)
 
 
 def main(argv: list[str] | None = None) -> None:

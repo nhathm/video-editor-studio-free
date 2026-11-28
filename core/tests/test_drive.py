@@ -14,7 +14,14 @@ case "$1" in
   version) echo "rclone v0-fake";;
   listremotes) [ -f "$FAKE_DRIVE/.logged_in" ] && echo "nve-gdrive:";;
   lsf) [ -n "$FAKE_OFFLINE" ] && { echo "offline" >&2; exit 1; }; ls "$(d "$2")" >/dev/null;;
-  lsjson) python3 -c "import json,os,sys,datetime;p=sys.argv[1];print(json.dumps([{'Name':n,'ID':'id_'+n.replace(' ','_').replace('.','_')+'_0123456789','Size':os.path.getsize(os.path.join(p,n)),'ModTime':datetime.datetime.fromtimestamp(os.path.getmtime(os.path.join(p,n))).isoformat()} for n in os.listdir(p)]))" "$(d "$2")";;
+  lsjson) python3 -c "
+import json,os,sys,datetime
+p=sys.argv[1];out=[]
+for r,ds,fs in os.walk(p):
+    for n in fs:
+        f=os.path.join(r,n);rel=os.path.relpath(f,p).replace(os.sep,'/')
+        out.append({'Path':rel,'Name':n,'ID':'id_'+rel.replace(' ','_').replace('.','_').replace('/','_')+'_0123456789','Size':os.path.getsize(f),'ModTime':datetime.datetime.fromtimestamp(os.path.getmtime(f)).isoformat()})
+print(json.dumps(out))" "$(d "$2")";;
   copyto) cp "$(d "$2")" "$(d "$3")";;
   backend) cp "$FAKE_DRIVE/byid/$4" "$5";;
   mkdir) mkdir -p "$(d "$2")";;
@@ -127,3 +134,35 @@ def test_drive_rclone_download_sends_own_user_agent(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="checksum"):
         drive.install_rclone()
     assert seen["ua"] and not seen["ua"].startswith("Python-urllib")
+
+
+def test_drive_subfolders(fake_drive):
+    # the user uploads a folder from the phone: nve/google-raw-input/Video-1111/IMG_3061.MOV
+    drive, drv, ws = fake_drive
+    assert drive.setup(ws)["ok"]
+    raw = drv / "nve" / "google-raw-input"
+    (raw / "Video-1111").mkdir()
+    (raw / "Video-1111" / "IMG_3061.MOV").write_bytes(b"v1")
+    (raw / "Video-1111" / "IMG_3062.MOV").write_bytes(b"v2")
+    (raw / ".hidden").mkdir()
+    (raw / ".hidden" / "x.mov").write_bytes(b"x")
+    (raw / "top.mp4").write_bytes(b"t")
+    listed = drive.list_files(ws)
+    assert {f["name"]: f["folder"] for f in listed["files"]} == {
+        "Video-1111/IMG_3061.MOV": "Video-1111", "Video-1111/IMG_3062.MOV": "Video-1111", "top.mp4": ""}
+    d_in = ws / "google-drive" / "google-raw-input"
+    got = drive.pull(ws, folder="Video-1111")
+    assert got["ok"] and sorted(got["pulled"]) == [str(d_in / "Video-1111" / "IMG_3061.MOV"),
+                                                    str(d_in / "Video-1111" / "IMG_3062.MOV")]
+    assert {f["name"] for f in drive.list_files(ws)["files"] if f["already_local"]} == {
+        "Video-1111/IMG_3061.MOV", "Video-1111/IMG_3062.MOV"}
+    miss = drive.pull(ws, folder="1111")
+    assert miss["reason"] == "folder_not_found" and miss["folders"] == ["Video-1111"]
+    one = drive.pull(ws, ["Video-1111/IMG_3062.MOV"])
+    assert one["pulled"] == [str(d_in / "Video-1111" / "IMG_3062.MOV")]
+    for bad in ("Video-1111/../../x", "/etc/passwd", "a//b"):
+        assert drive.pull(ws, [bad])["reason"] == "bad_name"
+    assert drive.pull(ws, folder="..")["reason"] == "bad_name"
+    by_link = drive.pull(ws, link="https://drive.google.com/file/d/id_Video-1111_IMG_3061_MOV_0123456789/view")
+    assert by_link["pulled"] == [str(d_in / "Video-1111" / "IMG_3061.MOV")]
+

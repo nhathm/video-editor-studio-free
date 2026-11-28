@@ -35,14 +35,18 @@ Use Drive when the user says the video is on Drive, pastes a Drive link, or asks
    run `setup` for a remote request: it would wait for a browser nobody sees.
 2. Input:
    - a Drive link → `nve drive pull --link "<url>"`
-   - named file(s) → `nve drive pull --file "<name>"` (repeat `--file` for several)
+   - named file(s) → `nve drive pull --file "<name>"` (repeat `--file` for several). Files in a subfolder are
+     named with it: `--file "Video-1111/IMG_3061.MOV"`.
+   - a folder ("thư mục 1111") → `nve drive pull --folder "<exact folder name>"`: every file of that subfolder of
+     google-raw-input. Take the exact name from `folder` in `nve drive list` (the user may say only part of it,
+     e.g. "1111" for `Video-1111`); `reason: "folder_not_found"` lists the `folders` that have files.
    - otherwise `nve drive pull`:
      - one file in the folder → downloaded.
-     - `reason: "choose"` → show `files` as a short numbered list (name · size MB · date, newest first; say
-       which are already on the computer) and ask which to edit (one or several), then `pull --file` those
+     - `reason: "choose"` → show `files` as a short numbered list (name · size MB · date, newest first; group
+       the ones of a subfolder under its name; say which are already on the computer) and ask which to edit (one or several), then `pull --file` those
        names. Never download everything.
      - `reason: "empty"` → ask the user to upload the video to Drive › nve › google-raw-input.
-   - `pulled` lists the local files; give them to `nve new` as usual (`--move` is not needed; keep them).
+   - `pulled` lists the local files (a subfolder is kept: `google-drive/google-raw-input/Video-1111/…`); give them to `nve new` as usual (`--move` is not needed; keep them).
 3. Edit as usual.
 4. After the final render: `nve drive push <the final video> [<its cover>]`: only the files of this job.
 5. Reply with the Drive path(s) from `pushed`, e.g. "Xong: Drive › nve › google-edited-output › promo.mp4".
@@ -60,5 +64,6 @@ Nothing is ever deleted, on Drive or on the computer.
 | `rclone_install_failed` | the transfer tool could not be installed (network); try again later |
 | `bad_link` | that is not a link to a Drive file: ask for the file's share link |
 | `bad_name`, `file_not_found` | check the name against the list and try again |
+| `folder_not_found` | no files in that folder (wrong name, empty, or still uploading): show `folders` and ask |
 | `choose`, `empty` | not errors: step 2 |
 | `pull_failed`, `push_failed`, `list_failed` | retry once; if it fails again, say so and keep the local file |
